@@ -15,13 +15,22 @@ app.post('/render', (req, res) => {
       return res.status(400).json({ error: 'No command provided' });
     }
 
-    // Create temp directory if it doesn't exist
+    // Create temp directory
     if (!fs.existsSync('/tmp/n8n')) {
       fs.mkdirSync('/tmp/n8n', { recursive: true });
     }
 
-    console.log('Executing command:', command);
-    execSync(command, { timeout: 600000, maxBuffer: 1024 * 1024 * 100 });
+    // Save the shell script to a file and execute it
+    const scriptPath = '/tmp/n8n/render_script.sh';
+    fs.writeFileSync(scriptPath, command, { mode: 0o755 });
+
+    console.log('Executing render script...');
+    const output = execSync(`sh ${scriptPath}`, {
+      timeout: 900000, // 15 minutes max
+      maxBuffer: 1024 * 1024 * 100,
+      cwd: '/tmp/n8n'
+    });
+    console.log('Script output:', output.toString().slice(-500));
 
     const outputPath = '/tmp/n8n/final_output.mp4';
 
@@ -34,10 +43,13 @@ app.post('/render', (req, res) => {
     res.set('Content-Disposition', 'attachment; filename="final_output.mp4"');
     res.send(video);
 
-    // Cleanup
-    fs.unlinkSync(outputPath);
+    // Cleanup all temp files
+    execSync('rm -rf /tmp/n8n/video_* /tmp/n8n/audio_* /tmp/n8n/merged_* /tmp/n8n/file_list.txt /tmp/n8n/render_script.sh /tmp/n8n/final_output.mp4 /tmp/n8n/ffmpeg2pass*', {
+      timeout: 10000
+    });
   } catch (err) {
     console.error('Render error:', err.message);
+    if (err.stderr) console.error('Stderr:', err.stderr.toString().slice(-1000));
     res.status(500).json({ error: err.message });
   }
 });
